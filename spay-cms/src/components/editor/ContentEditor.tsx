@@ -27,6 +27,8 @@ import { EditorToolbar } from './EditorToolbar';
 import { SEOPanel } from './SEOPanel';
 import { RevisionDrawer } from './RevisionDrawer';
 import { LinkPickerModal } from './LinkPickerModal';
+import { BlockDialog } from './BlockDialog';
+import { emptyBlockData, type BlockKind } from '@/lib/blocks';
 import { LivePreviewPanel } from './LivePreviewPanel';
 import { HomeContentEditor } from './HomeContentEditor';
 import { MediaPickerModal } from '@/components/MediaPickerModal';
@@ -35,7 +37,7 @@ import { setAtPath } from '@/lib/setAtPath';
 import { ABOUT_CONTENT_SCHEMA, resolveAboutContent } from '@/lib/aboutContent';
 import { SUPPORT_CONTENT_SCHEMA, resolveSupportContent } from '@/lib/supportContent';
 import {
-  LEGAL_CONTENT_SCHEMA, resolveProhibitedContent, resolvePrivacyContent, resolveEsignContent,
+  LEGAL_CONTENT_SCHEMA, resolvePrivacyContent, resolveEsignContent,
   resolveCardTermsContent,
 } from '@/lib/legalContent';
 import { DeleteWithLinksDialog } from '@/components/DeleteWithLinksDialog';
@@ -63,7 +65,6 @@ const RESERVED_PAGE_SLUGS = new Set([
   '/card-terms',
   '/e-sign-consent',
   '/privacy-policy',
-  '/prohibited-activities',
   '/support',
 ]);
 
@@ -125,6 +126,10 @@ export function ContentEditor({ kind }: { kind: Kind }) {
   const [editor, setEditor] = React.useState<TiptapEditorType | null>(null);
   const [revisionsOpen, setRevisionsOpen] = React.useState(false);
   const [linkOpen, setLinkOpen] = React.useState(false);
+  /** Which block kind the "Insert block" form is currently collecting, if any. */
+  const [insertingBlock, setInsertingBlock] = React.useState<BlockKind | null>(null);
+  /** Media library open for inserting a body image (distinct from the SEO panel's). */
+  const [imagePickerOpen, setImagePickerOpen] = React.useState(false);
   const [livePreviewOpen, setLivePreviewOpen] = React.useState(false);
   /** Homepage inline editor: the content path whose image is being picked. */
   const [pickPath, setPickPath] = React.useState<string | null>(null);
@@ -183,7 +188,6 @@ export function ContentEditor({ kind }: { kind: Kind }) {
   // Pages whose text content is CMS-editable via `sections`.
   const isAboutPage = savedSlug === '/about';
   const isSupportPage = savedSlug === '/support';
-  const isProhibitedPage = savedSlug === '/prohibited-activities';
   const isPrivacyPage = savedSlug === '/privacy-policy';
   const isEsignPage = savedSlug === '/e-sign-consent';
   const isCardTermsPage = savedSlug === '/card-terms';
@@ -191,7 +195,7 @@ export function ContentEditor({ kind }: { kind: Kind }) {
   // live preview).
   const hasEditableSections =
     isHomePage || isAboutPage || isSupportPage ||
-    isProhibitedPage || isPrivacyPage || isEsignPage || isCardTermsPage;
+    isPrivacyPage || isEsignPage || isCardTermsPage;
   // Pages edited inline in the live preview (no right-side Content form). All
   // CMS-sections pages now use inline editing — home, about, support, and the
   // legal terms (which edit their markdown source inline).
@@ -201,15 +205,13 @@ export function ContentEditor({ kind }: { kind: Kind }) {
     ? { schema: ABOUT_CONTENT_SCHEMA, resolve: resolveAboutContent }
     : isSupportPage
       ? { schema: SUPPORT_CONTENT_SCHEMA, resolve: resolveSupportContent }
-      : isProhibitedPage
-        ? { schema: LEGAL_CONTENT_SCHEMA, resolve: resolveProhibitedContent }
-        : isPrivacyPage
-          ? { schema: LEGAL_CONTENT_SCHEMA, resolve: resolvePrivacyContent }
-          : isEsignPage
-            ? { schema: LEGAL_CONTENT_SCHEMA, resolve: resolveEsignContent }
-            : isCardTermsPage
-              ? { schema: LEGAL_CONTENT_SCHEMA, resolve: resolveCardTermsContent }
-              : undefined;
+      : isPrivacyPage
+        ? { schema: LEGAL_CONTENT_SCHEMA, resolve: resolvePrivacyContent }
+        : isEsignPage
+          ? { schema: LEGAL_CONTENT_SCHEMA, resolve: resolveEsignContent }
+          : isCardTermsPage
+          ? { schema: LEGAL_CONTENT_SCHEMA, resolve: resolveCardTermsContent }
+          : undefined;
   // Every reserved (code-driven) page gets an in-CMS live preview of its own
   // public URL. The homepage additionally streams its unsaved `sections`.
   const canLivePreview = isReservedPage;
@@ -453,6 +455,8 @@ export function ContentEditor({ kind }: { kind: Kind }) {
             <EditorToolbar
               editor={editor}
               onInsertLink={() => setLinkOpen(true)}
+              onInsertBlock={setInsertingBlock}
+              onInsertImage={() => setImagePickerOpen(true)}
             />
             <div className="max-w-3xl mx-auto px-4 sm:px-8 py-4 sm:py-6">
               <input
@@ -724,6 +728,53 @@ export function ContentEditor({ kind }: { kind: Kind }) {
             entityId={id}
           />
         )}
+        {/* Body images reuse the same media library as the featured image, so
+            upload / search / alt text all behave identically. Dimensions are
+            carried over from the Media record to stop the article reflowing as
+            the file loads. */}
+        <MediaPickerModal
+          open={imagePickerOpen}
+          onOpenChange={setImagePickerOpen}
+          accept="image"
+          onPick={(media) => {
+            editor
+              ?.chain()
+              .focus()
+              .insertContent({
+                type: 'image',
+                attrs: {
+                  src: media.url,
+                  alt: media.alt ?? '',
+                  caption: '',
+                  width: media.width ?? null,
+                  height: media.height ?? null,
+                },
+              })
+              .run();
+            setImagePickerOpen(false);
+          }}
+        />
+
+        {/* Insert flow for record-shaped blocks: collect the data first, then
+            insert a filled node — so the document never holds an empty block.
+            Editing an existing one is handled by its own node view. */}
+        {insertingBlock && (
+          <BlockDialog
+            open
+            onOpenChange={(open) => { if (!open) setInsertingBlock(null); }}
+            kind={insertingBlock}
+            initialData={emptyBlockData(insertingBlock)}
+            onSave={(data) => {
+              editor
+                ?.chain()
+                .focus()
+                .insertContent({ type: 'spayBlock', attrs: { kind: insertingBlock, data } })
+                .run();
+              setInsertingBlock(null);
+            }}
+          />
+        )}
+
         <LinkPickerModal
           open={linkOpen}
           onOpenChange={setLinkOpen}

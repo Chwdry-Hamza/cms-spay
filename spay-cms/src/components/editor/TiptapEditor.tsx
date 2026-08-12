@@ -9,6 +9,9 @@ import { Table } from '@tiptap/extension-table';
 import { TableRow } from '@tiptap/extension-table-row';
 import { TableHeader } from '@tiptap/extension-table-header';
 import { TableCell } from '@tiptap/extension-table-cell';
+import { Callout } from './extensions/Callout';
+import { SpayBlock } from './extensions/SpayBlock';
+import { PostImage } from './extensions/PostImage';
 import { cn } from '@/lib/utils';
 
 type Props = {
@@ -80,6 +83,9 @@ export function TiptapEditor({ value, onChange, onEditor, placeholder = 'Write o
       TableRow,
       TableHeader,
       TableCell,
+      Callout,
+      SpayBlock,
+      PostImage,
     ],
     content: value && Object.keys(value).length ? value : emptyDoc,
     onUpdate: ({ editor }) => {
@@ -232,6 +238,20 @@ export function TiptapEditor({ value, onChange, onEditor, placeholder = 'Write o
         .spay-tiptap .ProseMirror.resize-cursor {
           cursor: col-resize;
         }
+        /* Callout: mirrors the published .spay-callout so the editor shows
+           roughly what ships. Record-shaped blocks style themselves in their
+           node view (see extensions/SpayBlock.tsx). */
+        .spay-tiptap .ProseMirror [data-callout] {
+          margin: 1em 0;
+          padding: 0.85em 1em;
+          border: 1px solid var(--spay-border);
+          border-left: 3px solid var(--spay-cyan-300);
+          border-radius: 0 6px 6px 0;
+          background: rgba(111, 227, 255, 0.05);
+        }
+        .spay-tiptap .ProseMirror [data-callout] > :first-child { margin-top: 0; }
+        .spay-tiptap .ProseMirror [data-callout] > :last-child { margin-bottom: 0; }
+        .spay-tiptap .ProseMirror .spay-block-nv { user-select: none; }
       `}</style>
     </div>
   );

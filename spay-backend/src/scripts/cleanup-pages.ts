@@ -1,7 +1,7 @@
 /**
  * Removes CMS pages that don't correspond to actual routes on spay-website.
  * Keeps only the four legal/info pages:
- *   /about, /card-terms, /privacy-policy, /prohibited-activities
+ *   /about, /card-terms, /privacy-policy
  *
  * Run once with:  npm run cleanup
  */
@@ -10,7 +10,7 @@ import { connectDB } from '../db/connection';
 import { Page } from '../models/Page';
 import { logger } from '../utils/logger';
 
-const KEEP_SLUGS = ['/', '/about', '/card-terms', '/privacy-policy', '/prohibited-activities'];
+const KEEP_SLUGS = ['/', '/about', '/card-terms', '/privacy-policy'];
 
 async function main() {
   await connectDB();

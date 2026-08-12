@@ -1,12 +1,15 @@
 import { z } from 'zod';
 import { seoSchema, statusEnum, structuredDataSchema, performanceSchema, codeInjectionSchema } from './common.schema';
+import { tiptapDocSchema } from './content.schema';
 
 export const pageCreateSchema = z.object({
   title:    z.string().min(1).max(200),
   slug:     z.string().min(1).max(200).optional(),
   status:   statusEnum.default('draft'),
   template: z.string().max(50).default('Content'),
-  content:  z.any().optional(),
+  // Sanitized rather than passed through — see content.schema.ts. Stays
+  // `.optional()` so a PATCH that omits it leaves the stored body alone.
+  content:  tiptapDocSchema.optional(),
   // Structured section overrides for code-driven pages (homepage etc.).
   sections: z.any().optional(),
   excerpt:  z.string().max(500).default(''),

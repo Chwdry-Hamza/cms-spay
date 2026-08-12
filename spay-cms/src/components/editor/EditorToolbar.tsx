@@ -7,13 +7,25 @@ import {
   ChevronDown, Undo2, Redo2,
   Table as TableIcon, Plus, Trash2,
   ChevronsRight, ChevronsDown, ChevronsLeft, ChevronsUp,
+  Info, Coins, LayoutGrid, ListChecks, MoveRight, Blocks, ImagePlus, HelpCircle,
 } from 'lucide-react';
 import type { Editor as TiptapEditorType } from '@tiptap/react';
 import { cn } from '@/lib/utils';
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuLabel, DropdownMenuSeparator,
 } from '@/components/ui/Dropdown';
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/Tooltip';
+import { BLOCK_SPECS, BLOCK_KINDS, type BlockKind } from '@/lib/blocks';
+
+/** Menu icon per block kind — keyed off the spec list so both stay in step. */
+const BLOCK_ICON: Record<BlockKind, React.ComponentType<{ className?: string }>> = {
+  assets: Coins,
+  links: LayoutGrid,
+  steps: ListChecks,
+  flow: MoveRight,
+  faq: HelpCircle,
+};
 
 type ToolButtonProps = {
   icon: React.ReactNode;
@@ -55,9 +67,15 @@ const HEADING_LABEL: Record<number | string, string> = {
 export function EditorToolbar({
   editor,
   onInsertLink,
+  onInsertBlock,
+  onInsertImage,
 }: {
   editor: TiptapEditorType | null;
   onInsertLink: () => void;
+  /** Opens the block form; the parent inserts the node once it's filled in. */
+  onInsertBlock: (kind: BlockKind) => void;
+  /** Opens the media library; the parent inserts the picked image. */
+  onInsertImage: () => void;
 }) {
   // re-render on selection / transaction
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -129,6 +147,7 @@ export function EditorToolbar({
         <Divider />
 
         <ToolButton icon={<Link2 />} label="Insert link" active={editor.isActive('link')} onClick={onInsertLink} />
+        <ToolButton icon={<ImagePlus />} label="Insert image" onClick={onInsertImage} />
 
         {/* Table */}
         {editor.isActive('table') ? (
@@ -175,6 +194,51 @@ export function EditorToolbar({
             }
           />
         )}
+
+        <Divider />
+
+        {/* Rich content blocks — the callout is typed into directly, the rest
+            open a form first (see lib/blocks.ts for why they differ). */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              className={cn(
+                'inline-flex items-center gap-1 h-8 px-2 rounded-spay-sm text-sm transition-colors whitespace-nowrap',
+                editor.isActive('callout')
+                  ? 'bg-cyan-300/15 text-cyan-300'
+                  : 'text-fg-2 hover:bg-white/[0.06] hover:text-fg-1',
+              )}
+            >
+              <Blocks className="size-4" />
+              <span className="hidden sm:inline">Block</span>
+              <ChevronDown className="size-3 opacity-70" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuLabel>Insert block</DropdownMenuLabel>
+            <DropdownMenuItem onClick={() => editor.chain().focus().toggleCallout().run()}>
+              <Info />
+              <span className="flex flex-col">
+                <span>{editor.isActive('callout') ? 'Remove callout' : 'Callout'}</span>
+                <span className="text-fg-4 text-xs">Highlighted box you type into</span>
+              </span>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            {BLOCK_KINDS.map((kind) => {
+              const Icon = BLOCK_ICON[kind];
+              const spec = BLOCK_SPECS[kind];
+              return (
+                <DropdownMenuItem key={kind} onClick={() => onInsertBlock(kind)}>
+                  <Icon />
+                  <span className="flex flex-col">
+                    <span>{spec.label}</span>
+                    <span className="text-fg-4 text-xs">{spec.hint}</span>
+                  </span>
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </TooltipProvider>
   );

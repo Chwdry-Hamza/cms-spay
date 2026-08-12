@@ -102,7 +102,6 @@ async function seed() {
     { slug: '/about',                  title: 'About Spay',             template: 'Content', status: 'published', excerpt: 'Our story',                authorName: 'Theo N.'  },
     { slug: '/card-terms',             title: 'Card Terms',            template: 'Legal',   status: 'published', excerpt: 'Terms for the Spay card',   authorName: 'Priya S.' },
     { slug: '/privacy-policy',         title: 'Privacy Policy',        template: 'Legal',   status: 'published', excerpt: 'How we handle your data',  authorName: 'Priya S.' },
-    { slug: '/prohibited-activities',  title: 'Prohibited Activities', template: 'Legal',   status: 'published', excerpt: 'Where we draw the line',   authorName: 'Priya S.' },
   ];
   for (const p of pages) {
     await Page.findOneAndUpdate(

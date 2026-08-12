@@ -19,7 +19,7 @@ const recordSchema = z.object({
 // Static website routes that always resolve to a real page.
 const STATIC_ROUTES = new Set([
   '/', '/about', '/blog', '/card-terms', '/e-sign-consent',
-  '/privacy-policy', '/prohibited-activities', '/search', '/support',
+  '/privacy-policy', '/search', '/support',
 ]);
 
 /**
