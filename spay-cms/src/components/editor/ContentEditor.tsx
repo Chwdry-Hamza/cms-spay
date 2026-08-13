@@ -37,7 +37,7 @@ import { setAtPath } from '@/lib/setAtPath';
 import { ABOUT_CONTENT_SCHEMA, resolveAboutContent } from '@/lib/aboutContent';
 import { SUPPORT_CONTENT_SCHEMA, resolveSupportContent } from '@/lib/supportContent';
 import {
-  LEGAL_CONTENT_SCHEMA, resolvePrivacyContent, resolveEsignContent,
+  LEGAL_CONTENT_SCHEMA, resolvePrivacyContent,
   resolveCardTermsContent,
 } from '@/lib/legalContent';
 import { DeleteWithLinksDialog } from '@/components/DeleteWithLinksDialog';
@@ -63,7 +63,6 @@ const RESERVED_PAGE_SLUGS = new Set([
   '/',
   '/about',
   '/card-terms',
-  '/e-sign-consent',
   '/privacy-policy',
   '/support',
 ]);
@@ -189,13 +188,12 @@ export function ContentEditor({ kind }: { kind: Kind }) {
   const isAboutPage = savedSlug === '/about';
   const isSupportPage = savedSlug === '/support';
   const isPrivacyPage = savedSlug === '/privacy-policy';
-  const isEsignPage = savedSlug === '/e-sign-consent';
   const isCardTermsPage = savedSlug === '/card-terms';
   // Pages whose text content is editable from the CMS (Content tab + streamed
   // live preview).
   const hasEditableSections =
     isHomePage || isAboutPage || isSupportPage ||
-    isPrivacyPage || isEsignPage || isCardTermsPage;
+    isPrivacyPage || isCardTermsPage;
   // Pages edited inline in the live preview (no right-side Content form). All
   // CMS-sections pages now use inline editing — home, about, support, and the
   // legal terms (which edit their markdown source inline).
@@ -207,9 +205,7 @@ export function ContentEditor({ kind }: { kind: Kind }) {
       ? { schema: SUPPORT_CONTENT_SCHEMA, resolve: resolveSupportContent }
       : isPrivacyPage
         ? { schema: LEGAL_CONTENT_SCHEMA, resolve: resolvePrivacyContent }
-        : isEsignPage
-          ? { schema: LEGAL_CONTENT_SCHEMA, resolve: resolveEsignContent }
-          : isCardTermsPage
+        : isCardTermsPage
           ? { schema: LEGAL_CONTENT_SCHEMA, resolve: resolveCardTermsContent }
           : undefined;
   // Every reserved (code-driven) page gets an in-CMS live preview of its own
