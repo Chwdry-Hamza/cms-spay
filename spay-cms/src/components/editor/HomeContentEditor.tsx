@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Image as ImageGlyph, X } from 'lucide-react';
+import { Image as ImageGlyph, Plus, Trash2, X } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
 import { Textarea } from '@/components/ui/Textarea';
 import { Label } from '@/components/ui/Label';
@@ -156,6 +156,16 @@ function FieldControl({
           {items.map((item, i) => (
             <fieldset key={i} className="rounded-spay-md border border-line/70 bg-surface-deeper/30 p-3 space-y-3">
               <legend className="px-1 text-[11px] text-fg-4">{field.itemLabel} {i + 1}</legend>
+              {field.growable && (
+                <div className="flex justify-end">
+                  <Button
+                    type="button" variant="ghost" size="sm"
+                    onClick={() => onChange(items.filter((_, j) => j !== i))}
+                  >
+                    <Trash2 className="size-3.5" /> Remove
+                  </Button>
+                </div>
+              )}
               {field.itemFields.map((sub) => (
                 <FieldControl
                   key={sub.key}
@@ -171,6 +181,14 @@ function FieldControl({
               ))}
             </fieldset>
           ))}
+          {field.growable && (
+            <Button
+              type="button" variant="secondary" size="sm"
+              onClick={() => onChange([...items, blankItem(field.itemFields)])}
+            >
+              <Plus className="size-3.5" /> Add {field.itemLabel.toLowerCase()}
+            </Button>
+          )}
         </div>
       );
     }
@@ -195,6 +213,21 @@ function FieldControl({
               </Labeled>
             )
           )}
+          {field.growable && (
+            <div className="flex gap-2">
+              <Button type="button" variant="secondary" size="sm" onClick={() => onChange([...items, ''])}>
+                <Plus className="size-3.5" /> Add {field.itemLabel.toLowerCase()}
+              </Button>
+              {items.length > 0 && (
+                <Button
+                  type="button" variant="ghost" size="sm"
+                  onClick={() => onChange(items.slice(0, -1))}
+                >
+                  <Trash2 className="size-3.5" /> Remove last
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       );
     }
@@ -202,6 +235,23 @@ function FieldControl({
     default:
       return null;
   }
+}
+
+/**
+ * A new list item with every field present but empty.
+ *
+ * Empty strings matter: the website's merge fills `undefined` from the matching
+ * default, so a `{}` item would render the default copy until someone typed
+ * over it. Nested lists start empty rather than inheriting a template.
+ */
+function blankItem(fields: Field[]): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const f of fields) {
+    if (f.type === 'objectList' || f.type === 'stringList') out[f.key] = [];
+    else if (f.type === 'group') out[f.key] = blankItem(f.fields);
+    else out[f.key] = '';
+  }
+  return out;
 }
 
 function setAt(items: any[], i: number, v: any, onChange: (next: any[]) => void) {

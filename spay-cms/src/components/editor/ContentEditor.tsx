@@ -4,7 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
-  ArrowLeft, History, Eye, ChevronDown, Save, Send, CalendarClock,
+  ArrowLeft, History, Languages, Eye, ChevronDown, Save, Send, CalendarClock,
   MoreHorizontal, CheckCircle2, RefreshCw, Trash2, Search as SearchIcon,
   Wand2, Folder, Tag, X, Check, Monitor,
 } from 'lucide-react';
@@ -25,6 +25,7 @@ import {
 import { TiptapEditor } from './TiptapEditor';
 import { EditorToolbar } from './EditorToolbar';
 import { SEOPanel } from './SEOPanel';
+import { TranslationsDrawer } from './TranslationsDrawer';
 import { RevisionDrawer } from './RevisionDrawer';
 import { LinkPickerModal } from './LinkPickerModal';
 import { BlockDialog } from './BlockDialog';
@@ -34,8 +35,6 @@ import { HomeContentEditor } from './HomeContentEditor';
 import { MediaPickerModal } from '@/components/MediaPickerModal';
 import { resolveHomeContent } from '@/lib/homeContent';
 import { setAtPath } from '@/lib/setAtPath';
-import { ABOUT_CONTENT_SCHEMA, resolveAboutContent } from '@/lib/aboutContent';
-import { SUPPORT_CONTENT_SCHEMA, resolveSupportContent } from '@/lib/supportContent';
 import {
   LEGAL_CONTENT_SCHEMA, resolvePrivacyContent,
   resolveCardTermsContent,
@@ -62,10 +61,32 @@ type Kind = 'page' | 'post';
 const RESERVED_PAGE_SLUGS = new Set([
   '/',
   '/about',
+  '/card',
+  '/how-it-works',
+  '/contact',
   '/card-terms',
   '/privacy-policy',
   '/support',
 ]);
+
+/**
+ * The pages built from the site design export. Their content model lives on the
+ * website (spay-website/src/lib/site/*), and they are edited inline in the live
+ * preview, so the CMS does NOT keep a copy of the defaults: an inline edit is
+ * applied by path onto whatever `sections` already holds, saving only the
+ * fields that were actually changed. The website merges those over its own
+ * defaults, so the two can never drift.
+ */
+const SITE_DESIGN_SLUGS = new Set([
+  '/',
+  '/about',
+  '/card',
+  '/how-it-works',
+  '/contact',
+]);
+
+/** Records only what the editor changed — see SITE_DESIGN_SLUGS. */
+const passThroughSections = (raw: any) => (raw && typeof raw === 'object' ? raw : {});
 
 // Origin of the live website — used to preview pages inside the CMS.
 const SITE_ORIGIN = (process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000').replace(/\/+$/, '');
@@ -124,6 +145,7 @@ export function ContentEditor({ kind }: { kind: Kind }) {
   const [dirty, setDirty] = React.useState(false);
   const [editor, setEditor] = React.useState<TiptapEditorType | null>(null);
   const [revisionsOpen, setRevisionsOpen] = React.useState(false);
+  const [translationsOpen, setTranslationsOpen] = React.useState(false);
   const [linkOpen, setLinkOpen] = React.useState(false);
   /** Which block kind the "Insert block" form is currently collecting, if any. */
   const [insertingBlock, setInsertingBlock] = React.useState<BlockKind | null>(null);
@@ -182,32 +204,26 @@ export function ContentEditor({ kind }: { kind: Kind }) {
   const savedSlug = kind === 'page' ? remote?.slug : undefined;
   // Reserved (code-driven) pages — editor body is read-only / hidden.
   const isReservedPage = !!savedSlug && RESERVED_PAGE_SLUGS.has(savedSlug);
-  // The home / landing page — supports an in-CMS live preview of the website.
-  const isHomePage = savedSlug === '/';
   // Pages whose text content is CMS-editable via `sections`.
-  const isAboutPage = savedSlug === '/about';
-  const isSupportPage = savedSlug === '/support';
+  const isSiteDesignPage = !!savedSlug && SITE_DESIGN_SLUGS.has(savedSlug);
   const isPrivacyPage = savedSlug === '/privacy-policy';
   const isCardTermsPage = savedSlug === '/card-terms';
-  // Pages whose text content is editable from the CMS (Content tab + streamed
-  // live preview).
-  const hasEditableSections =
-    isHomePage || isAboutPage || isSupportPage ||
-    isPrivacyPage || isCardTermsPage;
+  // Pages whose text content is editable from the CMS (streamed live preview).
+  const hasEditableSections = isSiteDesignPage || isPrivacyPage || isCardTermsPage;
   // Pages edited inline in the live preview (no right-side Content form). All
   // CMS-sections pages now use inline editing — home, about, support, and the
   // legal terms (which edit their markdown source inline).
   const isInlineEditPage = hasEditableSections;
-  // Schema + resolver for the Content tab (homepage uses the editor's defaults).
-  const sectionsConfig = isAboutPage
-    ? { schema: ABOUT_CONTENT_SCHEMA, resolve: resolveAboutContent }
-    : isSupportPage
-      ? { schema: SUPPORT_CONTENT_SCHEMA, resolve: resolveSupportContent }
-      : isPrivacyPage
-        ? { schema: LEGAL_CONTENT_SCHEMA, resolve: resolvePrivacyContent }
-        : isCardTermsPage
-          ? { schema: LEGAL_CONTENT_SCHEMA, resolve: resolveCardTermsContent }
-          : undefined;
+  // Resolver used when applying an inline edit. Design pages record only the
+  // edited leaves (see SITE_DESIGN_SLUGS); the legal pages still merge their
+  // markdown defaults, because their editor edits the raw source in place.
+  const sectionsConfig = isSiteDesignPage
+    ? { schema: [], resolve: passThroughSections }
+    : isPrivacyPage
+      ? { schema: LEGAL_CONTENT_SCHEMA, resolve: resolvePrivacyContent }
+      : isCardTermsPage
+        ? { schema: LEGAL_CONTENT_SCHEMA, resolve: resolveCardTermsContent }
+        : undefined;
   // Every reserved (code-driven) page gets an in-CMS live preview of its own
   // public URL. The homepage additionally streams its unsaved `sections`.
   const canLivePreview = isReservedPage;
@@ -244,8 +260,11 @@ export function ContentEditor({ kind }: { kind: Kind }) {
     // Strip _id/timestamps/category-object/etc that come from server data.
     const base = { ...draft, ...overrides, title: finalTitle, slug: finalSlug };
     const payload: any = kind === 'page'
-      ? pickFields(base, ['title', 'slug', 'status', 'template', 'content', 'sections', 'excerpt', 'seo', 'schema', 'performance', 'codeInjection', 'featuredImage', 'scheduledAt'])
-      : pickFields(base, ['title', 'slug', 'status', 'excerpt', 'content', 'cover', 'coverMedia', 'category', 'tags', 'readTime', 'seo', 'schema', 'performance', 'codeInjection', 'scheduledAt']);
+      // `structuredData`, not `schema`: a Mongoose document already owns a
+      // `schema` property, and the old name shadowed it — see the note in
+      // spay-backend/src/models/Post.ts.
+      ? pickFields(base, ['title', 'slug', 'status', 'template', 'content', 'sections', 'excerpt', 'seo', 'structuredData', 'performance', 'codeInjection', 'featuredImage', 'scheduledAt'])
+      : pickFields(base, ['title', 'slug', 'status', 'excerpt', 'content', 'cover', 'coverMedia', 'category', 'tags', 'readTime', 'seo', 'structuredData', 'performance', 'codeInjection', 'scheduledAt']);
 
     // Coerce populated refs (category / featuredImage / coverMedia) down to id strings
     if (kind === 'post' && payload.category && typeof payload.category === 'object') {
@@ -374,6 +393,13 @@ export function ContentEditor({ kind }: { kind: Kind }) {
           </div>
 
           <div className="ml-auto flex items-center gap-1.5">
+            {!isNew && kind === 'post' && (
+              <Button variant="ghost" size="sm" onClick={() => setTranslationsOpen(true)}>
+                <Languages />
+                <span className="hidden sm:inline">Translations</span>
+              </Button>
+            )}
+
             {!isNew && (
               <Button variant="ghost" size="sm" onClick={() => setRevisionsOpen(true)}>
                 <History />
@@ -635,8 +661,11 @@ export function ContentEditor({ kind }: { kind: Kind }) {
                 slug={draft.slug ?? ''}
                 seo={draft.seo ?? null}
                 onChange={(seo) => update({ seo })}
-                schema={(draft as any).schema ?? null}
-                onSchemaChange={(schema) => update({ schema } as any)}
+                // Falls back to the retired `schema` key so a draft loaded
+                // from a document saved before the rename still shows its
+                // JSON-LD. Writes always use the new name.
+                schema={(draft as any).structuredData ?? (draft as any).schema ?? null}
+                onSchemaChange={(structuredData) => update({ structuredData } as any)}
                 performance={(draft as any).performance ?? null}
                 onPerformanceChange={(performance) => update({ performance } as any)}
                 codeInjection={(draft as any).codeInjection ?? null}
@@ -715,6 +744,14 @@ export function ContentEditor({ kind }: { kind: Kind }) {
             );
           })()}
         </div>
+
+        {!isNew && id && kind === 'post' && (
+          <TranslationsDrawer
+            open={translationsOpen}
+            onOpenChange={setTranslationsOpen}
+            postId={id}
+          />
+        )}
 
         {!isNew && id && (
           <RevisionDrawer

@@ -15,6 +15,25 @@ type RecordParams = {
 };
 
 /**
+ * Fields stripped from every snapshot.
+ *
+ * `translations` is derived data — it can be rebuilt from the English source at
+ * any time — and it is roughly eight times the size of the post that produced
+ * it. Storing it in a snapshot written on *every* save would grow the revisions
+ * collection by an order of magnitude to preserve something no rollback wants:
+ * restoring an old revision should restore the old English, and let the
+ * translation service re-derive the rest.
+ */
+const SNAPSHOT_OMIT = ['translations'] as const;
+
+function trimSnapshot(snapshot: Record<string, unknown>): Record<string, unknown> {
+  if (!SNAPSHOT_OMIT.some((key) => key in snapshot)) return snapshot;
+  const copy = { ...snapshot };
+  for (const key of SNAPSHOT_OMIT) delete copy[key];
+  return copy;
+}
+
+/**
  * Writes a revision row. Fire-and-forget — failures are logged but don't
  * propagate to the caller (revisions are a nice-to-have, not load-bearing).
  */
@@ -22,7 +41,7 @@ export function recordRevision(params: RecordParams): void {
   Revision.create({
     entityType: params.entityType,
     entityId:   params.entityId,
-    snapshot:   params.snapshot,
+    snapshot:   trimSnapshot(params.snapshot),
     label:      params.label ?? '',
     authorEmail: params.authorEmail ?? '',
     authorName:  params.authorName ?? '',

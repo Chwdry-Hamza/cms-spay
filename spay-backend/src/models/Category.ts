@@ -1,5 +1,7 @@
 import { Schema, model, type InferSchemaType } from 'mongoose';
 
+import { TranslationSchema } from './translation.schema';
+
 const CategorySEOSchema = new Schema(
   {
     title:       { type: String, default: '' },
@@ -24,6 +26,17 @@ const CategorySchema = new Schema(
 
     // 0 = inherit site default (12). Per-category override for posts-per-page.
     pageSize:    { type: Number, default: 0, min: 0, max: 100 },
+
+    /**
+     * One entry per non-English language.
+     *
+     * A category is translated ONCE, here, rather than inside each post that
+     * belongs to it. Posts also carry a denormalised `categoryName`, and when
+     * that was translated per post the same category came back as "Crypto" in
+     * one article and "العملات المشفرة" in another. The name a reader sees has
+     * to come from a single place, and this is it.
+     */
+    translations: { type: [TranslationSchema], default: [] },
   },
   { timestamps: true }
 );

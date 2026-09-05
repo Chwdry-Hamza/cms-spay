@@ -61,6 +61,7 @@ export type SEO = {
   title: string;
   description: string;
   canonical: string;
+  /** The editor's own "keep this page out of search" switch. */
   noindex: boolean;
   nofollow: boolean;
   og: { title: string; description: string; image: string };
@@ -121,6 +122,14 @@ export type Page = {
   sections?: Record<string, any>;
   excerpt: string;
   seo: SEO;
+  /**
+   * JSON-LD. Renamed from `schema` in the backend — a Mongoose document already
+   * owns that property name, and the collision broke saving any existing post.
+   * `schema` stays declared so a response from a backend that has not been
+   * redeployed still type-checks.
+   */
+  structuredData?: StructuredData;
+  /** @deprecated Retired name — read `structuredData` first. */
   schema?: StructuredData;
   performance?: Performance;
   codeInjection?: CodeInjection;
@@ -145,6 +154,14 @@ export type Post = {
   categoryName: string;
   tags: string[];
   seo: SEO;
+  /**
+   * JSON-LD. Renamed from `schema` in the backend — a Mongoose document already
+   * owns that property name, and the collision broke saving any existing post.
+   * `schema` stays declared so a response from a backend that has not been
+   * redeployed still type-checks.
+   */
+  structuredData?: StructuredData;
+  /** @deprecated Retired name — read `structuredData` first. */
   schema?: StructuredData;
   performance?: Performance;
   codeInjection?: CodeInjection;
@@ -709,3 +726,134 @@ export function useRestoreRevision() {
     },
   });
 }
+
+/* ─────────────────────────── Translations ────────────────────────────
+ *
+ * Posts are written in English and translated by the backend. These hooks read
+ * that state and drive it; nothing here translates anything itself.
+ */
+
+export type TranslationLocaleStatus = {
+  code: string;
+  label: string;
+  dir: 'ltr' | 'rtl';
+  status: 'pending' | 'ready' | 'partial' | 'failed';
+  translated: number;
+  total: number;
+  /** Whole percent of the post's segments that have a translation. */
+  coverage: number;
+  humanEdited: number;
+  error: string;
+  model: string;
+  translatedAt: string | null;
+  checks: { id: string; ok: boolean; detail?: string }[];
+};
+
+export type TranslationSegment = {
+  h: string;
+  /** The English this translation is for. */
+  source: string;
+  /** Empty means untranslated — the site serves English for this string. */
+  text: string;
+  human: boolean;
+  issues: { id: string; detail: string }[];
+};
+
+export type TranslationRunResult = {
+  locale: string;
+  status: 'ready' | 'partial' | 'failed';
+  translated: number;
+  reused: number;
+  rejected: number;
+  pruned: number;
+  error?: string;
+};
+
+/** Whether translation is switched on at all, and which languages exist. */
+export function useTranslationConfig() {
+  return useQuery({
+    queryKey: ['translation-config'],
+    queryFn: () =>
+      api
+        .get<{
+          configured: boolean;
+          model: string;
+          auto: boolean;
+          locales: { code: string; label: string; englishName: string; dir: 'ltr' | 'rtl' }[];
+        }>('/api/translations/config')
+        .then((r) => r.data),
+    // Comes from the backend's environment, so it cannot change while the admin
+    // is open — fetch it once.
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Per-language coverage and check results for one post. */
+export function useTranslationStatus(postId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ['translation-status', postId],
+    queryFn: () =>
+      api
+        .get<{ postId: string; title: string; total: number; locales: TranslationLocaleStatus[] }>(
+          `/api/translations/posts/${postId}`,
+        )
+        .then((r) => r.data),
+    enabled: enabled && !!postId && postId !== 'new',
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** English and translation side by side, for review. */
+export function useTranslationSegments(postId: string | undefined, locale: string | null) {
+  return useQuery({
+    queryKey: ['translation-segments', postId, locale],
+    queryFn: () =>
+      api
+        .get<{
+          locale: string;
+          label: string;
+          dir: 'ltr' | 'rtl';
+          status: string;
+          segments: TranslationSegment[];
+        }>(`/api/translations/posts/${postId}/segments`, { params: { locale } })
+        .then((r) => r.data),
+    enabled: !!postId && postId !== 'new' && !!locale,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/**
+ * Runs a translation and waits for it.
+ *
+ * Deliberately not optimistic: the run can reject segments, and showing a
+ * success the checks did not agree with would be worse than a spinner.
+ */
+export function useRunTranslation(postId: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (opts: { locales?: string[]; force?: boolean; overwriteHuman?: boolean }) =>
+      api
+        .post<{ results: TranslationRunResult[] }>(`/api/translations/posts/${postId}/run`, opts)
+        .then((r) => r.data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['translation-status', postId] });
+      qc.invalidateQueries({ queryKey: ['translation-segments', postId] });
+    },
+  });
+}
+
+/** Saves one corrected string. Marks it human-edited, so no run overwrites it. */
+export function useSaveTranslationSegment(postId: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { locale: string; source: string; text: string }) =>
+      api.put(`/api/translations/posts/${postId}/segment`, v).then((r) => r.data),
+    onSuccess: (_d, v) => {
+      qc.invalidateQueries({ queryKey: ['translation-segments', postId, v.locale] });
+      qc.invalidateQueries({ queryKey: ['translation-status', postId] });
+    },
+  });
+}
+
+/** Hides or shows one language to search engines. */

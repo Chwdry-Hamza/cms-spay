@@ -1,4 +1,5 @@
 import { env } from '../config/env';
+import { TARGET_LOCALE_CODES } from '../config/locales';
 import { logger } from '../utils/logger';
 
 /**
@@ -13,7 +14,11 @@ const ALWAYS_REVALIDATE = ['/sitemap.xml'];
  * /blog (in case category cards are shown), and the category sitemap.
  */
 export function triggerCategoryRevalidate(slug: string): void {
-  triggerRevalidate([`/blog/category/${slug}`, '/blog', '/sitemap.xml', '/sitemap-categories.xml']);
+  triggerRevalidate([
+    ...withLocalePaths([`/blog/category/${slug}`, '/blog']),
+    '/sitemap.xml',
+    '/sitemap-categories.xml',
+  ]);
 }
 
 /**
@@ -24,7 +29,35 @@ export function triggerCategoryRevalidate(slug: string): void {
 export function triggerContentRevalidate(paths: string[] | string, type: 'page' | 'post'): void {
   const list = Array.isArray(paths) ? paths : [paths];
   const sitemap = type === 'page' ? '/sitemap-pages.xml' : '/sitemap-posts.xml';
-  triggerRevalidate([...list, ...ALWAYS_REVALIDATE, sitemap]);
+  // Every language, not just English — see withLocalePaths.
+  triggerRevalidate([...withLocalePaths(list), ...ALWAYS_REVALIDATE, sitemap]);
+}
+
+/**
+ * The same paths again, once per language.
+ *
+ * `/card` is also published at `/tr/card`, `/ur/card` and six more, each its own
+ * entry in the website's cache. Purging only the English one leaves the
+ * translated pages serving whatever they had until their timer runs out — which
+ * is what made an edit look untranslated: the text had been translated, but the
+ * Urdu page was still serving a copy from before it was.
+ *
+ * Every language is sent rather than only the ones that publish the route.
+ * Which routes exist in which language is the website's business, and
+ * `revalidatePath` on a path it does not have is a no-op — so guessing wide is
+ * both cheaper and more honest than keeping a second copy of that list here.
+ */
+export function withLocalePaths(paths: readonly string[]): string[] {
+  const out = [...paths];
+  for (const path of paths) {
+    // A sitemap or a "layout:" directive is not a page and has no translations.
+    if (path.startsWith('layout:') || path.endsWith('.xml')) continue;
+    const clean = path.startsWith('/') ? path : `/${path}`;
+    for (const code of TARGET_LOCALE_CODES) {
+      out.push(clean === '/' ? `/${code}` : `/${code}${clean}`);
+    }
+  }
+  return out;
 }
 
 /**

@@ -167,8 +167,12 @@ export const HOME_CONTENT_DEFAULTS: Record<string, any> = {
 export type Field =
   | { type: 'text' | 'textarea' | 'image'; key: string; label: string; optional?: boolean }
   | { type: 'group'; key: string; label: string; fields: Field[] }
-  | { type: 'objectList'; key: string; label: string; itemLabel: string; itemFields: Field[] }
-  | { type: 'stringList'; key: string; label: string; itemLabel: string; itemType?: 'text' | 'image' };
+  // `growable` adds Add/Remove buttons in the editor. Off by default: the v1
+  // homepage and the About/Support/Legal resolvers merge arrays against a
+  // fixed-length default, so an item added there would be silently dropped by
+  // the website. The v2 homepage merges by the SAVED length and opts in.
+  | { type: 'objectList'; key: string; label: string; itemLabel: string; itemFields: Field[]; growable?: boolean }
+  | { type: 'stringList'; key: string; label: string; itemLabel: string; itemType?: 'text' | 'image'; growable?: boolean };
 
 export type SectionDef = { key: string; label: string; fields: Field[] };
 

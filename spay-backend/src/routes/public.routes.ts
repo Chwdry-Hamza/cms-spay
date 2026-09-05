@@ -3,6 +3,7 @@
  * Returns only PUBLISHED content.
  */
 import { Router } from 'express';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { Page } from '../models/Page';
 import { Post } from '../models/Post';
@@ -10,6 +11,16 @@ import { Category } from '../models/Category';
 import { Setting } from '../models/Setting';
 import { asyncHandler } from '../utils/asyncHandler';
 import { ApiError } from '../utils/ApiError';
+import { parseLocaleParam } from '../config/locales';
+import {
+  availableLocales,
+  localiseSetting,
+  queuePageTranslation,
+  localisePost,
+  localiseCategory,
+  localiseCategoryRef,
+} from '../services/translation';
+import type { TranslatablePost } from '../services/translation/segments';
 import { validate } from '../middleware/validate.middleware';
 import { env } from '../config/env';
 
@@ -28,10 +39,23 @@ export const publicRoutes = Router();
  * Secret-gated: when REGISTER_SECRET is set, the caller must send a matching
  * `x-register-secret` header. When unset, allowed only outside production.
  */
+/** Order matters — it is the order a translator reads the page in. */
+function sameStrings(a: unknown, b: readonly string[]): boolean {
+  if (!Array.isArray(a) || a.length !== b.length) return false;
+  return a.every((v, i) => v === b[i]);
+}
+
 const registerSchema = z.object({
   slug: z.string().min(1).max(500),
   title: z.string().min(1).max(300),
   template: z.string().max(50).optional(),
+  /**
+   * The page's full rendered English, one entry per string, in document order.
+   * See `translationSource` on the Page model for why the CMS cannot work this
+   * out for itself. Optional: a route that does not send it keeps whatever is
+   * stored, so an older website build never wipes a newer list.
+   */
+  strings: z.array(z.string().max(4000)).max(2000).optional(),
 });
 
 publicRoutes.post(
@@ -43,7 +67,7 @@ publicRoutes.post(
     const allowed = configured ? provided === configured : !env.IS_PROD;
     if (!allowed) throw ApiError.forbidden('Page registration is disabled');
 
-    const { slug, title, template } = req.body as z.infer<typeof registerSchema>;
+    const { slug, title, template, strings } = req.body as z.infer<typeof registerSchema>;
     const page = await Page.findOneAndUpdate(
       { slug },
       {
@@ -58,11 +82,70 @@ publicRoutes.post(
       { upsert: true, new: true, setDefaultsOnInsert: true },
     ).lean();
 
+    /*
+     * Store the rendered English only when it actually changed, and translate
+     * what is new.
+     *
+     * Written outside the upsert on purpose: `$setOnInsert` would record it
+     * once and never again, and an unconditional `$set` would rewrite the
+     * document on every page view. Comparing first makes this a no-op in the
+     * normal case — the list only moves when the design's copy does.
+     */
+    if (strings && !sameStrings((page as any)?.translationSource, strings)) {
+      await Page.updateOne({ _id: (page as any)._id }, { $set: { translationSource: strings } });
+      if (env.TRANSLATION_AUTO && (page as any).status === 'published') {
+        queuePageTranslation(String((page as any)._id));
+      }
+    }
+
     res.json(page);
   }),
 );
 
 // ─── Pages ────────────────────────────────────────────────────────
+
+/**
+ * Sends a page, in English or with a language's translation attached.
+ *
+ * A page is translated on the WEBSITE, not here — and that is not a shortcut,
+ * it is the only place it can be done.
+ *
+ * A page's English does not live in `sections`. `sections` holds only what an
+ * editor overrode; the rest comes from the defaults in the website's code, and
+ * those defaults are deliberately NOT copied into the CMS so that improving
+ * them still reaches every page. Applying segments here would therefore
+ * translate the handful of overridden strings and miss the hundred that make up
+ * the page.
+ *
+ * So the segments travel instead: the website merges defaults with overrides,
+ * gets the English a reader would actually see, and substitutes against this
+ * map. It needs no key list to do it — a hash that is not in the map simply
+ * leaves its string alone, which is exactly the behaviour a URL or an id wants.
+ *
+ * `translations` never goes out either way. It carries every language at once,
+ * which for the homepage is some 1,400 segments the reader will never see.
+ */
+function sendPage(res: Response, page: Record<string, unknown>, locale: string | null): void {
+  const { translations, ...english } = page;
+
+  if (!locale) {
+    res.json({ ...english, locale: 'en', translated: false });
+    return;
+  }
+
+  const entry = ((translations ?? []) as any[]).find((t) => t?.locale === locale);
+  const translation: Record<string, string> = {};
+  for (const seg of entry?.segments ?? []) {
+    if (seg?.h && seg?.t) translation[seg.h] = seg.t;
+  }
+
+  res.json({
+    ...english,
+    locale,
+    translated: Object.keys(translation).length > 0,
+    translation,
+  });
+}
 
 /**
  * GET /api/public/home — returns the page with slug '/' (the landing page).
@@ -72,12 +155,19 @@ publicRoutes.post(
  */
 publicRoutes.get(
   '/home',
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
     const page = await Page.findOne({ slug: '/', status: 'published' })
       .populate('featuredImage', 'url alt variants width height')
       .lean();
     res.set('Cache-Control', 'public, max-age=60, s-maxage=300');
-    res.json(page ?? null);
+
+    // Still null rather than 404 when the page is not configured — the
+    // website's landing route renders from its defaults either way.
+    if (!page) {
+      res.json(null);
+      return;
+    }
+    sendPage(res, page as Record<string, unknown>, parseLocaleParam(req.query.locale));
   })
 );
 
@@ -86,12 +176,16 @@ publicRoutes.get(
   asyncHandler(async (req, res) => {
     const raw = req.params.slug;
     const slug = decodeURIComponent(Array.isArray(raw) ? raw[0] : raw);
+    const locale = parseLocaleParam(req.query.locale);
+
     const page = await Page.findOne({ slug, status: 'published' })
       .populate('featuredImage', 'url alt variants width height')
       .lean();
     if (!page) throw ApiError.notFound('Page not found');
+
     res.set('Cache-Control', 'public, max-age=60, s-maxage=300');
-    res.json(page);
+
+    sendPage(res, page as Record<string, unknown>, locale);
   })
 );
 
@@ -120,19 +214,43 @@ publicRoutes.get(
     if (category) filter.categoryName = category;
     if (tag) filter.tags = tag;
 
-    const [items, total] = await Promise.all([
+    // `?locale=` serves the translated card copy. Unknown values — including
+    // "en" — fall through to the English source, which is the right default.
+    const locale = parseLocaleParam(req.query.locale);
+
+    const [rows, total] = await Promise.all([
       Post.find(filter)
         // List consumers (blog cards, footer dropdown, search) never need the
         // full Tiptap body — excluding it keeps the query + payload small.
-        .select('-content')
+        // `translations` is kept only long enough to localise, then dropped
+        // below, so the response stays the same size it has always been.
+        .select(locale ? '-content' : '-content -translations')
         .sort({ publishedAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
-        .populate('category', 'name slug color')
+        .populate('category', locale ? 'name slug color description content seo translations' : 'name slug color')
         .populate('coverMedia', 'alt')
         .lean(),
       Post.countDocuments(filter),
     ]);
+
+    // A card with no usable translation stays English rather than vanishing:
+    // a thin blog index is a worse answer than an honest mixed one.
+    const items = locale
+      ? rows.map((row) => {
+          const localised = localisePost(row as TranslatablePost, locale);
+          const out = localised
+            ? { ...localised.post, locale, translated: true }
+            : (() => {
+                const { translations, ...rest } = row as Record<string, unknown>;
+                return { ...rest, locale: 'en', translated: false };
+              })();
+          // The category name always comes from the category record, so it
+          // reads the same on the card, the listing and the breadcrumb.
+          localiseCategoryRef(out as Record<string, unknown>, locale);
+          return out;
+        })
+      : rows;
 
     res.set('Cache-Control', 'public, max-age=60, s-maxage=300');
     res.json({
@@ -150,21 +268,72 @@ publicRoutes.get(
   asyncHandler(async (req, res) => {
     const raw = req.params.slug;
     const slug = decodeURIComponent(Array.isArray(raw) ? raw[0] : raw);
+    const locale = parseLocaleParam(req.query.locale);
+
     const post = await Post.findOne({ slug, status: 'published' })
-      .populate('category', 'name slug color')
+      .populate('category', locale ? 'name slug color description content seo translations' : 'name slug color')
       .populate('coverMedia', 'alt')
       .lean();
     if (!post) throw ApiError.notFound('Post not found');
+
+    // Which languages this post is genuinely published in. The website builds
+    // hreflang from this — claiming an alternate that is really the English
+    // page is an SEO error, so a half-translated language is not listed.
+    const alternates = availableLocales(post as TranslatablePost);
+
     res.set('Cache-Control', 'public, max-age=60, s-maxage=300');
-    res.json(post);
+
+    if (!locale) {
+      const { translations, ...english } = post as Record<string, unknown>;
+      res.json({ ...english, locale: 'en', translated: false, alternates });
+      return;
+    }
+
+    const localised = localisePost(post as TranslatablePost, locale);
+
+    // The category name is localised either way — a post served in English
+    // because its own translation is not ready still sits in a category whose
+    // name that language does know.
+    if (!localised) {
+      // Serve English rather than 404: the URL is real, the translation is not
+      // ready. `translated: false` tells the website to skip the hreflang
+      // self-reference and to leave the page out of that locale's sitemap.
+      const { translations, ...english } = post as Record<string, unknown>;
+      localiseCategoryRef(english, locale);
+      res.json({ ...english, locale: 'en', translated: false, alternates });
+      return;
+    }
+
+    const body = {
+      ...localised.post,
+      locale,
+      translated: true,
+      coverage: localised.coverage,
+      alternates,
+    } as Record<string, unknown>;
+    localiseCategoryRef(body, locale);
+    res.json(body);
   })
 );
 
 // ─── Categories ───────────────────────────────────────────────────
 publicRoutes.get(
   '/categories',
-  asyncHandler(async (_req, res) => {
-    const items = await Category.find().sort({ name: 1 }).lean();
+  asyncHandler(async (req, res) => {
+    const locale = parseLocaleParam(req.query.locale);
+    const rows = await Category.find().sort({ name: 1 }).lean();
+
+    const items = rows.map((row) => {
+      if (!locale) {
+        const { translations, ...rest } = row as Record<string, unknown>;
+        return rest;
+      }
+      const localised = localiseCategory(row as TranslatablePost, locale);
+      if (localised) return localised.post;
+      const { translations, ...rest } = row as Record<string, unknown>;
+      return rest;
+    });
+
     res.set('Cache-Control', 'public, max-age=300');
     res.json({ items });
   })
@@ -199,24 +368,52 @@ publicRoutes.get(
       ),
     );
 
+    // Same contract as /posts: an unknown locale — "en" included — serves the
+    // English source, and a post with no usable translation stays English
+    // rather than dropping out of its own category.
+    const locale = parseLocaleParam(req.query.locale);
+
     const filter: any = { status: 'published', category: category._id };
-    const [items, total] = await Promise.all([
+    const [rows, total] = await Promise.all([
       Post.find(filter)
         // List consumers (blog cards, footer dropdown, search) never need the
         // full Tiptap body — excluding it keeps the query + payload small.
-        .select('-content')
+        // `translations` is kept only long enough to localise, then dropped.
+        .select(locale ? '-content' : '-content -translations')
         .sort({ publishedAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
-        .populate('category', 'name slug color')
+        .populate('category', locale ? 'name slug color description content seo translations' : 'name slug color')
         .populate('coverMedia', 'alt')
         .lean(),
       Post.countDocuments(filter),
     ]);
 
+    const items = locale
+      ? rows.map((row) => {
+          const localised = localisePost(row as TranslatablePost, locale);
+          const out = localised
+            ? { ...localised.post, locale, translated: true }
+            : (() => {
+                const { translations, ...rest } = row as Record<string, unknown>;
+                return { ...rest, locale: 'en', translated: false };
+              })();
+          // The category name always comes from the category record, so it
+          // reads the same on the card, the listing and the breadcrumb.
+          localiseCategoryRef(out as Record<string, unknown>, locale);
+          return out;
+        })
+      : rows;
+
+    // The category's own name and blurb, in the requested language.
+    const localisedCategory = locale
+      ? (localiseCategory(category as TranslatablePost, locale)?.post ??
+          (() => { const { translations, ...rest } = category as Record<string, unknown>; return rest; })())
+      : (() => { const { translations, ...rest } = category as Record<string, unknown>; return rest; })();
+
     res.set('Cache-Control', 'public, max-age=60, s-maxage=300');
     res.json({
-      category,
+      category: localisedCategory,
       items,
       total,
       page,
@@ -265,8 +462,28 @@ publicRoutes.get(
       res.json(null);
       return;
     }
+    const locale = parseLocaleParam(req.query.locale);
     const doc = await Setting.findOne({ key }).lean();
-    res.json(doc?.value ?? null);
+    if (!doc) {
+      res.json(null);
+      return;
+    }
+
+    /*
+     * Unlike a page, a setting IS applied here.
+     *
+     * A page could not be: its English is the website's defaults merged with
+     * the CMS overrides, and only the website has both. A setting has no
+     * defaults anywhere else — what is stored is the whole of it — so the
+     * substitution belongs on this side, and the website receives a finished
+     * object it can use without knowing translation exists.
+     */
+    if (!locale) {
+      res.json(doc.value ?? null);
+      return;
+    }
+    const localised = localiseSetting(doc as TranslatablePost, locale);
+    res.json(localised ? localised.post.value ?? null : doc.value ?? null);
   })
 );
 
@@ -471,7 +688,14 @@ publicRoutes.get(
  * Each endpoint also returns a flat `excluded` array for the CMS preview,
  * so editors can see WHY a URL isn't in the sitemap.
  */
-type SitemapEntry = { slug: string; title: string; updatedAt: string; publishedAt?: string | null };
+type SitemapEntry = {
+  slug: string;
+  title: string;
+  updatedAt: string;
+  publishedAt?: string | null;
+  /** Non-English locales this post is genuinely published and indexable in. */
+  locales?: string[];
+};
 type ExcludedEntry = { slug: string; title: string; reason: 'draft' | 'scheduled' | 'noindex'; updatedAt: string };
 
 function classify(doc: any): 'include' | 'draft' | 'scheduled' | 'noindex' {
@@ -531,7 +755,12 @@ publicRoutes.get(
 publicRoutes.get(
   '/sitemap/posts',
   asyncHandler(async (_req, res) => {
-    const all = await Post.find({}).select('slug title status updatedAt publishedAt seo.noindex').lean();
+    // `translations` is needed to work out which locale URLs exist. It is the
+    // heaviest field on the document, so it is fetched only here and dropped
+    // from the response — the sitemap needs the locale CODES, not the text.
+    const all = await Post.find({})
+      .select('slug title status updatedAt publishedAt seo.noindex content translations')
+      .lean();
     const included: SitemapEntry[] = [];
     const excluded: ExcludedEntry[] = [];
     for (const p of all) {
@@ -544,6 +773,11 @@ publicRoutes.get(
           publishedAt: (p as any).publishedAt
             ? ((p as any).publishedAt.toISOString?.() ?? String((p as any).publishedAt))
             : null,
+          // Every language complete enough to serve. A locale listed here gets
+          // its own <url> in the sitemap, so `availableLocales` is what keeps a
+          // page that is really the English one out of it — there is no second,
+          // per-language switch to consult any more.
+          locales: availableLocales(p as TranslatablePost),
         });
       } else {
         excluded.push({

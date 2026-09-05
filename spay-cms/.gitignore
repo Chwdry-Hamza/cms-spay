@@ -7,7 +7,16 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-.env*.local
+.local
 .vercel
 *.tsbuildinfo
 next-env.d.ts
+
+# Environment files — the whole family, template excepted. A rule naming only
+# `.env` leaves `.env.bak-…` and friends committable, and they hold the same
+# secrets.
+.env*
+!.env.example
+
+# cPanel deploy artifacts.
+*.zip

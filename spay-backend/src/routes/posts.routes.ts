@@ -13,7 +13,10 @@ import { listQuerySchema, buildSort } from '../schemas/common.schema';
 import { postCreateSchema, postUpdateSchema } from '../schemas/post.schema';
 import { triggerRevalidate, triggerContentRevalidate } from '../services/revalidate.service';
 import { recordRevision } from '../services/revisions.service';
+import { queueTranslation } from '../services/translation';
+import { env } from '../config/env';
 import { logger } from '../utils/logger';
+import { normaliseLegacyFields } from '../utils/legacyFields';
 
 /** Walk a Tiptap doc and collect all text nodes' content into one string. */
 function tiptapText(node: any): string {
@@ -85,7 +88,7 @@ postRoutes.post(
   '/',
   validate(postCreateSchema),
   asyncHandler(async (req, res) => {
-    const body = req.body as z.infer<typeof postCreateSchema>;
+    const body = normaliseLegacyFields(req.body as z.infer<typeof postCreateSchema>);
     const slug = body.slug?.trim() || slugify(body.title, { lower: true, strict: true });
 
     const existing = await Post.findOne({ slug });
@@ -117,6 +120,12 @@ postRoutes.post(
       { path: 'category', select: 'name slug color' },
     ]);
     triggerContentRevalidate(['/blog', `/blog/${slug}`], 'post');
+
+    // Same rule as the update path: published posts translate, drafts wait.
+    if (env.TRANSLATION_AUTO && post.status === 'published') {
+      queueTranslation(String(post._id));
+    }
+
     res.status(201).json(post);
   })
 );
@@ -125,7 +134,7 @@ postRoutes.put(
   '/:id',
   validate(postUpdateSchema),
   asyncHandler(async (req, res) => {
-    const body = req.body as z.infer<typeof postUpdateSchema>;
+    const body = normaliseLegacyFields(req.body as z.infer<typeof postUpdateSchema>);
     const existing = await Post.findById(req.params.id);
     if (!existing) throw ApiError.notFound('Post not found');
 
@@ -190,6 +199,14 @@ postRoutes.put(
     const paths = new Set<string>(['/blog', `/blog/${existing.slug}`]);
     if (beforeSlug !== existing.slug) paths.add(`/blog/${beforeSlug}`);
     triggerContentRevalidate(Array.from(paths), 'post');
+
+    // Re-translate whatever English actually changed. Queued, never awaited:
+    // a save must not block on a model call, and a translation failure must
+    // not fail the save. Only published posts are worth spending on — a draft
+    // is still being written.
+    if (env.TRANSLATION_AUTO && existing.status === 'published') {
+      queueTranslation(String(existing._id));
+    }
 
     // Populate refs so the PUT response matches GET /:id. Without this the
     // editor's cached copy holds bare ObjectIds and the cover-image preview

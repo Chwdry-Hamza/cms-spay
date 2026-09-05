@@ -24,11 +24,6 @@ export const ABOUT_CONTENT_DEFAULTS: Record<string, any> = {
     body:
       "A world where holding crypto doesn't mean choosing between saving and spending. We're building the bridge that lets your digital assets work like cash — accepted anywhere a card is, settled instantly, and always under your control.",
   },
-  collaborations: {
-    headingBefore: 'OUR ',
-    headingHighlight: 'COLLABORATIONS',
-    partners: ['BitGo', 'FENIGE', 'INTERCOM', 'PLAID', 'QUICKO', 'onfido', 'Verestro', 'YAPILY', 'BINARYX'],
-  },
 };
 
 export const ABOUT_CONTENT_SCHEMA: SectionDef[] = [
@@ -52,14 +47,6 @@ export const ABOUT_CONTENT_SCHEMA: SectionDef[] = [
     fields: [
       { type: 'text', key: 'heading', label: 'Heading' },
       { type: 'textarea', key: 'body', label: 'Body' },
-    ],
-  },
-  {
-    key: 'collaborations', label: 'Collaborations',
-    fields: [
-      { type: 'text', key: 'headingBefore', label: 'Heading (white part)' },
-      { type: 'text', key: 'headingHighlight', label: 'Heading (accent part)' },
-      { type: 'stringList', key: 'partners', label: 'Partner names', itemLabel: 'Partner' },
     ],
   },
 ];

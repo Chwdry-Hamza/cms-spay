@@ -14,7 +14,15 @@ export const pageCreateSchema = z.object({
   sections: z.any().optional(),
   excerpt:  z.string().max(500).default(''),
   seo:      seoSchema.optional(),
-  schema:   structuredDataSchema.optional(),
+  // JSON-LD. Named `structuredData`, never `schema` — see the note in
+  // models/Post.ts for why that name breaks Mongoose.
+  structuredData: structuredDataSchema.optional(),
+  /**
+   * Accepted only so an admin build that still sends the old key does not
+   * silently drop its JSON-LD. Normalised to `structuredData` in the route and
+   * never stored under this name. Remove once no old client is in use.
+   */
+  schema: structuredDataSchema.optional(),
   performance: performanceSchema.optional(),
   codeInjection: codeInjectionSchema.optional(),
   featuredImage: z.string().nullable().optional(),

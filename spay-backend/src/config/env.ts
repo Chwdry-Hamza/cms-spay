@@ -49,6 +49,16 @@ export const env = {
   // When unset, registration is allowed only outside production (dev convenience).
   REGISTER_SECRET: process.env.SPAY_REGISTER_SECRET ?? '',
 
+  // ── Translation ──────────────────────────────────────────────────────
+  // Unset is a supported state: the CMS behaves exactly as before and the
+  // admin reports "not configured" rather than failing a save.
+  ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY ?? '',
+  TRANSLATION_MODEL: process.env.TRANSLATION_MODEL ?? 'claude-sonnet-5',
+  /** Translate automatically when a post is published. 0 = on demand only. */
+  TRANSLATION_AUTO: process.env.TRANSLATION_AUTO !== '0',
+  /** Upper bound on languages per job — a safety valve, not a feature. */
+  TRANSLATION_MAX_LOCALES: Math.max(1, Number(process.env.TRANSLATION_MAX_LOCALES ?? 8)),
+
   // Cloudinary — all media (images/video/docs) is stored here.
   CLOUDINARY_CLOUD_NAME: required('CLOUDINARY_CLOUD_NAME'),
   CLOUDINARY_API_KEY: required('CLOUDINARY_API_KEY'),

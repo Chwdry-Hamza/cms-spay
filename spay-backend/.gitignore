@@ -1,8 +1,19 @@
 node_modules
 dist
-.env
-.env.local
 *.log
 uploads/*
 !uploads/.gitkeep
 .DS_Store
+
+# Environment files.
+#
+# `.env` alone is not enough: a pattern that names one file leaves
+# `.env.bak-20260902`, `.env.production` and every other variant untracked but
+# COMMITTABLE, and those backups hold the same production URI, API key and
+# password hash the real file does. Ignore the whole family and let the
+# template back in by name.
+.env*
+!.env.example
+
+# cPanel deploy artifacts — build output, never source.
+*.zip

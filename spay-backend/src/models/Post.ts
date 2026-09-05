@@ -1,5 +1,7 @@
 import { Schema, model, type InferSchemaType } from 'mongoose';
 
+import { TranslationSchema } from './translation.schema';
+
 const SEOSchema = new Schema(
   {
     title:       { type: String, default: '' },
@@ -76,7 +78,19 @@ const PostSchema = new Schema(
     tags:         { type: [String], default: [], index: true },
 
     seo:         { type: SEOSchema, default: () => ({}) },
-    schema:      { type: StructuredDataSchema, default: () => ({}) },
+    /**
+     * JSON-LD structured data.
+     *
+     * NOT named `schema`. Mongoose gives every document its own `schema`
+     * property — that is how it finds the document's own definition — and a
+     * path with that name compiles a getter on the document prototype which
+     * shadows it. Mongoose then reads THIS value where it expects its own
+     * Schema, and `SchemaArray.cast` dies on `doc.schema.indexedPaths()` while
+     * applying an array default. The symptom is remote from the cause: saving
+     * any hydrated post failed with "tags: Cannot read properties of undefined
+     * (reading 'indexedPaths')".
+     */
+    structuredData: { type: StructuredDataSchema, default: () => ({}) },
     performance: { type: PerformanceSchema, default: () => ({}) },
     codeInjection: { type: CodeInjectionSchema, default: () => ({}) },
 
@@ -85,6 +99,18 @@ const PostSchema = new Schema(
 
     publishedAt: { type: Date, index: true },
     scheduledAt: { type: Date },
+
+    /**
+     * One entry per non-English language, added by the translation service.
+     *
+     * An array rather than a Map keyed by locale: Mongo forbids "." and a
+     * leading "$" in document keys, and an array sidesteps that class of bug
+     * entirely for a list this short.
+     *
+     * Everything here is derived — it can be rebuilt from the English source at
+     * any time — which is why revisions deliberately exclude it.
+     */
+    translations: { type: [TranslationSchema], default: [] },
   },
   { timestamps: true }
 );

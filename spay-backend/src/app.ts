@@ -21,6 +21,7 @@ import { statsRoutes } from './routes/stats.routes';
 import { publicRoutes } from './routes/public.routes';
 import { revisionRoutes } from './routes/revisions.routes';
 import { incomingLinksRoutes } from './routes/incoming-links.routes';
+import { translationRoutes } from './routes/translations.routes';
 
 export function createApp(): Express {
   const app = express();
@@ -72,6 +73,7 @@ export function createApp(): Express {
   app.use('/api/settings', settingRoutes);
   app.use('/api/stats', statsRoutes);
   app.use('/api/revisions', revisionRoutes);
+  app.use('/api/translations', translationRoutes);
   app.use('/api/incoming-links', incomingLinksRoutes);
 
   // Public endpoints — for the website to query published content without auth

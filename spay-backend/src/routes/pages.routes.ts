@@ -13,6 +13,10 @@ import { pageCreateSchema, pageUpdateSchema } from '../schemas/page.schema';
 import { triggerRevalidate, triggerContentRevalidate } from '../services/revalidate.service';
 import { recordRevision } from '../services/revisions.service';
 import { logger } from '../utils/logger';
+import { normaliseLegacyFields } from '../utils/legacyFields';
+import { queuePageTranslation } from '../services/translation';
+import { sectionStrings } from '../services/translation/segments';
+import { env } from '../config/env';
 
 function describePageChange(before: any, after: any): string {
   const parts: string[] = [];
@@ -84,7 +88,7 @@ pageRoutes.post(
   '/',
   validate(pageCreateSchema),
   asyncHandler(async (req, res) => {
-    const body = req.body as z.infer<typeof pageCreateSchema>;
+    const body = normaliseLegacyFields(req.body as z.infer<typeof pageCreateSchema>);
     const slug = normalizePageSlug(body.slug, body.title);
 
     const existing = await Page.findOne({ slug });
@@ -112,7 +116,7 @@ pageRoutes.put(
   '/:id',
   validate(pageUpdateSchema),
   asyncHandler(async (req, res) => {
-    const body = req.body as z.infer<typeof pageUpdateSchema>;
+    const body = normaliseLegacyFields(req.body as z.infer<typeof pageUpdateSchema>);
     const existing = await Page.findById(req.params.id);
     if (!existing) throw ApiError.notFound('Page not found');
 
@@ -138,6 +142,28 @@ pageRoutes.put(
       existing.publishedAt = new Date();
     }
     await existing.save();
+
+    // Re-translate whatever English actually changed in `sections`. Queued,
+    // never awaited: a save must not block on a model call, and a translation
+    // failure must not fail the save. Only published pages are worth spending
+    // on — a draft is still being written.
+    if (env.TRANSLATION_AUTO && existing.status === 'published') {
+      // Fold this save's own English into the translation source before
+      // queueing. The authoritative list comes from the website — only it knows
+      // the defaults behind the overrides — but waiting for the next render
+      // would leave a freshly edited heading in English on eight sites until
+      // someone happened to load the page.
+      const edited = sectionStrings(existing.sections);
+      const known = new Set<string>((existing.translationSource ?? []) as string[]);
+      const added = edited.filter((text) => !known.has(text));
+      if (added.length) {
+        await Page.updateOne(
+          { _id: existing._id },
+          { $push: { translationSource: { $each: added } } },
+        );
+      }
+      queuePageTranslation(String(existing._id));
+    }
 
     // Snapshot the PREVIOUS state so the user can roll back to it.
     recordRevision({

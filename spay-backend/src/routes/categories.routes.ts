@@ -10,6 +10,8 @@ import { authRequired } from '../middleware/auth.middleware';
 import { validate } from '../middleware/validate.middleware';
 import { categoryCreateSchema, categoryUpdateSchema } from '../schemas/category.schema';
 import { triggerCategoryRevalidate } from '../services/revalidate.service';
+import { queueCategoryTranslation } from '../services/translation';
+import { env } from '../config/env';
 
 export const categoryRoutes = Router();
 categoryRoutes.use(authRequired);
@@ -31,6 +33,11 @@ categoryRoutes.post(
     if (await Category.findOne({ slug })) throw ApiError.conflict(`Slug "${slug}" is already taken`);
     const cat = await Category.create({ ...body, slug });
     triggerCategoryRevalidate(slug);
+
+    // A category's name appears on every card and breadcrumb in its section,
+    // so it is translated as soon as it exists rather than waiting for a post.
+    if (env.TRANSLATION_AUTO) queueCategoryTranslation(String(cat._id));
+
     res.status(201).json(cat);
   })
 );
@@ -46,6 +53,11 @@ categoryRoutes.put(
     await cat.save();
     triggerCategoryRevalidate(cat.slug);
     if (beforeSlug !== cat.slug) triggerCategoryRevalidate(beforeSlug);
+
+    // Renaming re-translates only the name — every other segment's English is
+    // unchanged, so its hash is unchanged and its translation is reused.
+    if (env.TRANSLATION_AUTO) queueCategoryTranslation(String(cat._id));
+
     res.json(cat.toObject());
   })
 );
