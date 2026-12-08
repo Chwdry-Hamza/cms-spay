@@ -7,6 +7,8 @@ import { asyncHandler } from '../utils/asyncHandler';
 import { authRequired } from '../middleware/auth.middleware';
 import { listRevisions, getRevision, recordRevision } from '../services/revisions.service';
 import { triggerContentRevalidate } from '../services/revalidate.service';
+import { env } from '../config/env';
+import { queuePageTranslation, TRANSLATED_PAGE_SLUGS } from '../services/translation';
 
 export const revisionRoutes = Router();
 revisionRoutes.use(authRequired);
@@ -82,6 +84,10 @@ revisionRoutes.post(
     // Push the change to the live site
     if (entityType === 'page') {
       triggerContentRevalidate(['/', (live as any).slug], 'page');
+      // A restore can change the SEO text; keep the eight languages in step.
+      if (env.TRANSLATION_AUTO && (live as any).status === 'published' && TRANSLATED_PAGE_SLUGS.has((live as any).slug)) {
+        queuePageTranslation(String(live._id));
+      }
     } else {
       triggerContentRevalidate(['/blog', `/blog/${(live as any).slug}`], 'post');
     }

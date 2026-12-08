@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 
 import { Log404 } from '../models/Log404';
@@ -51,9 +52,23 @@ async function resolvesToRealPage(rawUrl: string): Promise<boolean> {
   return Boolean(await Page.exists({ slug: path, status: 'published' }));
 }
 
-/** POST /api/logs-404/record — public, called by website middleware */
+/*
+ * Public and unauthenticated, so it is capped: a bot cannot fill the log or
+ * load the database by posting made-up URLs. Generous enough for real 404s
+ * (the website's server sends them all from one address).
+ */
+const recordLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 60,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: { message: 'Too many requests' } },
+});
+
+/** POST /api/logs-404/record — public, called by the website's /api/log-404/ */
 log404Routes.post(
   '/record',
+  recordLimiter,
   validate(recordSchema),
   asyncHandler(async (req, res) => {
     const { url } = req.body as z.infer<typeof recordSchema>;

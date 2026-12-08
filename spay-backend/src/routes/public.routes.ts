@@ -15,7 +15,6 @@ import { parseLocaleParam } from '../config/locales';
 import {
   availableLocales,
   localiseSetting,
-  queuePageTranslation,
   localisePost,
   localiseCategory,
   localiseCategoryRef,
@@ -91,11 +90,10 @@ publicRoutes.post(
      * document on every page view. Comparing first makes this a no-op in the
      * normal case — the list only moves when the design's copy does.
      */
+    // Stored for reference only. Pages are no longer machine-translated
+    // (Dec 2026): the website carries the design pages' translations itself.
     if (strings && !sameStrings((page as any)?.translationSource, strings)) {
       await Page.updateOne({ _id: (page as any)._id }, { $set: { translationSource: strings } });
-      if (env.TRANSLATION_AUTO && (page as any).status === 'published') {
-        queuePageTranslation(String((page as any)._id));
-      }
     }
 
     res.json(page);

@@ -32,6 +32,13 @@ import {
 export { isConfigured } from './provider';
 
 /**
+ * The CMS pages that exist in every language on the website, so their SEO is
+ * translated (`pageMeta`). Other pages — legal, `[slug]` content pages — are
+ * English only.
+ */
+export const TRANSLATED_PAGE_SLUGS: ReadonlySet<string> = new Set(['/', '/about', '/card', '/contact']);
+
+/**
  * Translating a post, and reading one back.
  *
  * The service does exactly three things, in this order:
@@ -58,7 +65,8 @@ type Target = { model: Model<any>; kind: TranslatableKind };
 
 const POST: Target = { model: Post as unknown as Model<any>, kind: 'post' };
 const CATEGORY: Target = { model: Category as unknown as Model<any>, kind: 'category' };
-const PAGE: Target = { model: Page as unknown as Model<any>, kind: 'page' };
+// Pages translate their SEO fields only — see `pageMeta` in segments.ts.
+const PAGE: Target = { model: Page as unknown as Model<any>, kind: 'pageMeta' };
 const SETTING: Target = { model: Setting as unknown as Model<any>, kind: 'setting' };
 
 /** What a run did, per language. Returned to the admin, and logged. */
@@ -119,7 +127,7 @@ async function revalidateAfter(
   const slug = (doc as { slug?: string } | null)?.slug;
   if (!slug) return;
 
-  if (target.kind === 'page') {
+  if (target.kind === 'page' || target.kind === 'pageMeta') {
     // The homepage document holds the header and footer, so a change there
     // reaches every page — hence the layout purge rather than a path.
     triggerContentRevalidate(slug === '/' ? ['/', 'layout:/'] : ['/', slug], 'page');
@@ -196,12 +204,10 @@ export async function translateCategory(
 }
 
 /**
- * Translates one page.
- *
- * A page's copy does not live here: it is the defaults in the website's code
- * with the editor's `sections` overrides merged in, and the website posts the
- * result as `translationSource`. That list is what gets translated. See
- * `translationSource` in models/Page.ts.
+ * Translates one page's SEO: title, description and the Open Graph / Twitter
+ * text (`pageMeta`). The page's visible copy is not translated here: the
+ * website carries it, hand-written, in every language. The website reads these
+ * segments back for /ur/about/ etc. (components/web/i18n/meta.ts).
  */
 export async function translatePage(
   pageId: string,

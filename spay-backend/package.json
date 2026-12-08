@@ -28,9 +28,9 @@
     "translate:categories": "tsx src/scripts/translate-categories.ts",
     "show-sections": "tsx src/scripts/show-sections.ts",
     "audit-sections": "tsx src/scripts/audit-sections.ts",
-    "seed:page-translations": "tsx src/scripts/seed-page-translations.ts",
-    "translate:pages": "tsx src/scripts/translate-pages.ts",
-    "translate:posts": "tsx src/scripts/translate-posts.ts"
+    "translate:posts": "tsx src/scripts/translate-posts.ts",
+    "clear:page-translations": "tsx src/scripts/clear-page-translations.ts",
+    "translate:page-seo": "tsx src/scripts/translate-page-seo.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.123.0",

@@ -137,6 +137,21 @@ const TEXT_FIELDS = {
     'seo.twitter.title',
     'seo.twitter.description',
   ],
+  /*
+   * A design page's SEO only (Dec 2026) — what the page translation actually
+   * runs on now. The pages' visible copy is hand-written in the website's code
+   * in every language, so `sections`/`translationSource` are no longer
+   * translated; but the SEO an editor writes in English for /, /about, /card
+   * and /contact is, so the eight other languages follow it.
+   */
+  pageMeta: [
+    'seo.title',
+    'seo.description',
+    'seo.og.title',
+    'seo.og.description',
+    'seo.twitter.title',
+    'seo.twitter.description',
+  ],
 } as const;
 
 export type TranslatableKind = keyof typeof TEXT_FIELDS | 'setting';
